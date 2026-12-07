@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1E2638">
+  <meta name="description" content="The Ledger — Personal offline-first expense and transaction tracker.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>The Ledger</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <!-- Top Header (dynamically switched between main tab header and sub-page header) -->
+    <header id="app-header" class="app-header"></header>
+
+    <!-- Main Scrollable Content -->
+    <main id="app-main" class="app-main" tabindex="-1"></main>
+
+    <!-- Bottom Tab Navigation (4 tabs matching reference screenshots) -->
+    <nav id="bottom-nav" class="bottom-nav" aria-label="Primary navigation">
+      <button type="button" class="nav-item" data-tab="home" aria-label="Home">
+        <span class="nav-icon" aria-hidden="true"></span>
+        <span class="nav-label">Home</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="history" aria-label="History">
+        <span class="nav-icon" aria-hidden="true"></span>
+        <span class="nav-label">History</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="people" aria-label="People">
+        <span class="nav-icon" aria-hidden="true"></span>
+        <span class="nav-label">People</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="add" aria-label="Add transaction">
+        <span class="nav-icon" aria-hidden="true"></span>
+        <span class="nav-label">Add</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Toast / Status Notification -->
+  <div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
+
+  <!-- Reusable People Datalist for fast auto-complete -->
+  <datalist id="people-datalist"></datalist>
+
+  <!-- Edit Transaction Bottom Sheet Dialog -->
+  <dialog id="edit-tx-dialog" class="sheet-dialog" closedby="any" aria-labelledby="edit-tx-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h1 id="edit-tx-title" class="sheet-title">Edit transaction</h1>
+      <button type="button" class="icon-close-btn" data-close-dialog="edit-tx-dialog" aria-label="Close">✕</button>
+    </div>
+    <form id="edit-tx-form" class="sheet-form" novalidate>
+      <input type="hidden" name="id">
+      <div class="form-group">
+        <span class="field-label">Type</span>
+        <div class="type-pill-group" role="radiogroup" aria-label="Transaction type">
+          <button type="button" class="type-pill" data-type="spend" aria-pressed="false">Spend</button>
+          <button type="button" class="type-pill" data-type="give" aria-pressed="false">Give</button>
+          <button type="button" class="type-pill" data-type="take" aria-pressed="false">Take</button>
+        </div>
+        <input type="hidden" name="type" value="spend">
+      </div>
+
+      <div class="form-group">
+        <label for="edit-tx-amount" class="field-label">Amount (<span class="currency-label">₹</span>)</label>
+        <input
+          id="edit-tx-amount"
+          name="amount"
+          type="number"
+          inputmode="decimal"
+          step="0.01"
+          min="0.01"
+          placeholder="e.g. 8000"
+          required
+          data-error="edit-tx-amount-err"
+        >
+        <div id="edit-tx-amount-err" class="error-msg">Please enter an amount greater than 0.</div>
+      </div>
+
+      <div class="form-group">
+        <label for="edit-tx-person" class="field-label">Person or place</label>
+        <input
+          id="edit-tx-person"
+          name="placeName"
+          type="text"
+          list="people-datalist"
+          placeholder="e.g. Priya Nair or Café Mocha"
+          autocomplete="off"
+          data-error="edit-tx-person-err"
+        >
+        <div id="edit-tx-person-err" class="error-msg">Please enter a person name for Give or Take.</div>
+      </div>
+
+      <div class="form-group">
+        <label for="edit-tx-purpose" class="field-label">Purpose</label>
+        <input
+          id="edit-tx-purpose"
+          name="purpose"
+          type="text"
+          placeholder="e.g. Laptop repair advance"
+        >
+      </div>
+
+      <div class="form-group">
+        <label for="edit-tx-category" class="field-label">Category</label>
+        <select id="edit-tx-category" name="categoryId"></select>
+      </div>
+
+      <div class="form-group">
+        <label for="edit-tx-date" class="field-label">Date</label>
+        <input id="edit-tx-date" name="date" type="date" required data-error="edit-tx-date-err">
+        <div id="edit-tx-date-err" class="error-msg">Please select a valid date.</div>
+      </div>
+
+      <div id="edit-tx-due-group" class="form-group">
+        <label for="edit-tx-due-date" class="field-label">Due date · optional</label>
+        <input id="edit-tx-due-date" name="dueDate" type="date">
+      </div>
+
+      <div id="edit-tx-form-error" class="form-banner-error" hidden></div>
+
+      <div class="sheet-actions">
+        <button type="submit" class="btn btn-primary btn-full">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Record / Edit Payment Bottom Sheet Dialog -->
+  <dialog id="record-payment-dialog" class="sheet-dialog" closedby="any" aria-labelledby="payment-dialog-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h1 id="payment-dialog-title" class="sheet-title">Record payment</h1>
+      <button type="button" class="icon-close-btn" data-close-dialog="record-payment-dialog" aria-label="Close">✕</button>
+    </div>
+    <form id="record-payment-form" class="sheet-form" novalidate>
+      <input type="hidden" name="id">
+
+      <div class="form-group">
+        <label for="pay-person-select" class="field-label">Person</label>
+        <select id="pay-person-select" name="personFilter" required data-error="pay-person-err"></select>
+        <div id="pay-person-err" class="error-msg">Please select a person.</div>
+      </div>
+
+      <div class="form-group">
+        <label for="pay-tx-select" class="field-label">Transaction</label>
+        <select id="pay-tx-select" name="transactionId" required data-error="pay-tx-err"></select>
+        <div id="pay-tx-err" class="error-msg">Please select a transaction.</div>
+        <div id="pay-tx-summary" class="field-hint"></div>
+      </div>
+
+      <div class="form-group">
+        <div class="field-label-row">
+          <label for="pay-amount" class="field-label">Payment amount (<span class="currency-label">₹</span>)</label>
+          <button type="button" id="pay-full-btn" class="text-link-btn">Pay full</button>
+        </div>
+        <input
+          id="pay-amount"
+          name="amount"
+          type="number"
+          inputmode="decimal"
+          step="0.01"
+          min="0.01"
+          placeholder="e.g. 100"
+          required
+          data-error="pay-amount-err"
+        >
+        <div id="pay-amount-err" class="error-msg">Enter a valid amount up to the remaining balance.</div>
+      </div>
+
+      <div class="form-group">
+        <label for="pay-date" class="field-label">Payment date</label>
+        <input id="pay-date" name="date" type="date" required data-error="pay-date-err">
+        <div id="pay-date-err" class="error-msg">Please select a valid payment date.</div>
+      </div>
+
+      <div class="form-group">
+        <label for="pay-notes" class="field-label">Notes · optional</label>
+        <input id="pay-notes" name="notes" type="text" placeholder="e.g. UPI transfer">
+      </div>
+
+      <div id="pay-form-error" class="form-banner-error" hidden></div>
+
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary" data-close-dialog="record-payment-dialog">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save payment</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- History Filter Bottom Sheet Dialog -->
+  <dialog id="filter-dialog" class="sheet-dialog" closedby="any" aria-labelledby="filter-dialog-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h1 id="filter-dialog-title" class="sheet-title">Filter transactions</h1>
+      <button type="button" class="icon-close-btn" data-close-dialog="filter-dialog" aria-label="Close">✕</button>
+    </div>
+    <form id="filter-form" class="sheet-form">
+      <div class="form-group">
+        <span class="field-label">Type</span>
+        <div class="type-pill-group" id="filter-type-pills">
+          <button type="button" class="type-pill" data-filter-type="all" aria-pressed="true">All</button>
+          <button type="button" class="type-pill" data-filter-type="spend" aria-pressed="false">Spend</button>
+          <button type="button" class="type-pill" data-filter-type="give" aria-pressed="false">Give</button>
+          <button type="button" class="type-pill" data-filter-type="take" aria-pressed="false">Take</button>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="filter-person" class="field-label">Person</label>
+        <select id="filter-person" name="personId"></select>
+      </div>
+
+      <div class="form-group">
+        <label for="filter-category" class="field-label">Category</label>
+        <select id="filter-category" name="categoryId"></select>
+      </div>
+
+      <div class="form-group">
+        <label for="filter-status" class="field-label">Status</label>
+        <select id="filter-status" name="status">
+          <option value="all">All statuses</option>
+          <option value="Pending">Pending</option>
+          <option value="Partly Paid">Partly Paid</option>
+          <option value="Settled">Settled</option>
+          <option value="Overdue">Overdue</option>
+        </select>
+      </div>
+
+      <div class="date-range-grid">
+        <div class="form-group">
+          <label for="filter-date-from" class="field-label">From date</label>
+          <input id="filter-date-from" name="dateFrom" type="date">
+        </div>
+        <div class="form-group">
+          <label for="filter-date-to" class="field-label">To date</label>
+          <input id="filter-date-to" name="dateTo" type="date">
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" id="filter-reset-btn" class="btn btn-secondary">Reset</button>
+        <button type="submit" class="btn btn-primary">Apply filters</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add / Edit Person Dialog -->
+  <dialog id="person-dialog" class="sheet-dialog" closedby="any" aria-labelledby="person-dialog-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h1 id="person-dialog-title" class="sheet-title">Add person</h1>
+      <button type="button" class="icon-close-btn" data-close-dialog="person-dialog" aria-label="Close">✕</button>
+    </div>
+    <form id="person-form" class="sheet-form" novalidate>
+      <input type="hidden" name="id">
+      <div class="form-group">
+        <label for="person-name-input" class="field-label">Name</label>
+        <input id="person-name-input" name="name" type="text" placeholder="e.g. Rahul Venkataraman" required data-error="person-name-err">
+        <div id="person-name-err" class="error-msg">Please enter a name.</div>
+      </div>
+      <div class="form-group">
+        <label for="person-notes-input" class="field-label">Notes · optional</label>
+        <input id="person-notes-input" name="notes" type="text" placeholder="e.g. College friend">
+      </div>
+      <div id="person-form-error" class="form-banner-error" hidden></div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary" data-close-dialog="person-dialog">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add / Edit Category Dialog -->
+  <dialog id="category-dialog" class="sheet-dialog" closedby="any" aria-labelledby="category-dialog-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h1 id="category-dialog-title" class="sheet-title">Add category</h1>
+      <button type="button" class="icon-close-btn" data-close-dialog="category-dialog" aria-label="Close">✕</button>
+    </div>
+    <form id="category-form" class="sheet-form" novalidate>
+      <input type="hidden" name="id">
+      <div class="form-group">
+        <label for="category-name-input" class="field-label">Category name</label>
+        <input id="category-name-input" name="name" type="text" placeholder="e.g. Groceries" required data-error="cat-name-err">
+        <div id="cat-name-err" class="error-msg">Please enter a category name.</div>
+      </div>
+      <div class="form-group">
+        <span class="field-label">Color</span>
+        <div id="category-color-grid" class="color-swatch-grid"></div>
+        <input type="hidden" name="color" value="#EA580C">
+      </div>
+      <div id="category-form-error" class="form-banner-error" hidden></div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary" data-close-dialog="category-dialog">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirmation Dialog -->
+  <dialog id="confirm-dialog" class="center-dialog" closedby="any" aria-labelledby="confirm-title">
+    <h1 id="confirm-title" class="confirm-title">Confirm action</h1>
+    <p id="confirm-message" class="confirm-message"></p>
+    <div class="btn-row">
+      <button type="button" id="confirm-cancel-btn" class="btn btn-secondary" autofocus>Cancel</button>
+      <button type="button" id="confirm-ok-btn" class="btn btn-danger-solid">Delete</button>
+    </div>
+  </dialog>
+
+  <!-- Restore Backup Confirmation Dialog -->
+  <dialog id="restore-dialog" class="center-dialog" closedby="any" aria-labelledby="restore-title">
+    <h1 id="restore-title" class="confirm-title">Restore backup?</h1>
+    <p id="restore-summary" class="confirm-message"></p>
+    <div class="btn-row">
+      <button type="button" id="restore-cancel-btn" class="btn btn-secondary" autofocus>Cancel</button>
+      <button type="button" id="restore-confirm-btn" class="btn btn-primary">Restore data</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
